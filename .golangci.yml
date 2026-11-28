@@ -16,9 +16,10 @@ linters:
     generated: lax
     rules:
       # Close() on read-only map/link handles and FlagSet.Parse with
-      # ExitOnError never return an error we can act on.
+      # ExitOnError never return an error we can act on. Fprint* in the CLI
+      # write to a tabwriter, whose errors are returned by w.Flush().
       - linters: [errcheck]
-        text: "Error return value of `.*\\.(Close|Parse)` is not checked"
+        text: "Error return value of `.*\\.(Close|Parse|Fprint|Fprintf|Fprintln)` is not checked"
 
 formatters:
   enable:
