@@ -1,7 +1,11 @@
 # CI/CD:
-#   every PR and push -> `test` (lint, build, unit, in-kernel verifier tests)
+#   every PR and push -> `test` (lint, vuln scan, build, unit + coverage gate,
+#                        in-kernel verifier tests)
 #   push to main      -> `release` waits for the owner's Approve/Reject
 #                        (environment "production"), then publishes the image.
+#
+# Actions are pinned to full commit SHAs (tag in the trailing comment).
+# Dependabot (.github/dependabot.yml) opens PRs to bump them.
 name: ci
 
 on:
@@ -12,13 +16,17 @@ on:
 permissions:
   contents: read
 
+env:
+  # Minimum statement coverage for the pure-Go packages that run without root.
+  MIN_COVERAGE: "85"
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 
@@ -32,23 +40,38 @@ jobs:
       - name: Generate (compile BPF with clang)
         run: go generate ./...
 
-      - name: Lint
+      - name: Format + vet
         run: |
           test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
           go vet ./...
 
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+
+      - name: Vulnerability scan (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
       - name: Build
         run: go build ./...
 
-      - name: Unit tests
-        run: go test ./...
+      - name: Unit tests + coverage gate
+        run: |
+          go test -covermode=atomic -coverprofile=cover.out ./internal/limiter
+          pct=$(go tool cover -func=cover.out | awk '/^total:/ {sub("%","",$3); print $3}')
+          echo "internal/limiter coverage: ${pct}% (min ${MIN_COVERAGE}%)"
+          awk -v p="$pct" -v m="$MIN_COVERAGE" 'BEGIN { exit (p+0 < m+0) }' \
+            || { echo "coverage below ${MIN_COVERAGE}%"; exit 1; }
+          go test ./...
 
       # Loads the real program into the runner's kernel: the verifier must
       # accept it, then BPF_PROG_RUN checks verdicts. Needs root.
       - name: Verifier + BPF_PROG_RUN tests
         run: |
-          go test -c -o loader.test ./internal/loader
-          sudo ./loader.test -test.v -test.count=1
+          go test -c -cover -o loader.test ./internal/loader
+          sudo ./loader.test -test.v -test.count=1 -test.coverprofile=loader-cover.out
+          go tool cover -func=loader-cover.out | tail -1
 
   release:
     needs: test
@@ -64,15 +87,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true

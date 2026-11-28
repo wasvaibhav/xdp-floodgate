@@ -1,0 +1,25 @@
+# golangci-lint v2 config. Run locally with `make lint`
+# (needs `go generate ./...` first so the bpf2go output exists).
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  # standard = errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - misspell
+    - unconvert
+  exclusions:
+    # bpf2go output carries a "Code generated" header
+    generated: lax
+    rules:
+      # Close() on read-only map/link handles and FlagSet.Parse with
+      # ExitOnError never return an error we can act on.
+      - linters: [errcheck]
+        text: "Error return value of `.*\\.(Close|Parse)` is not checked"
+
+formatters:
+  enable:
+    - gofmt
