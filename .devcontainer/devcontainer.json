@@ -1,0 +1,15 @@
+{
+  "name": "floodgate",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "..",
+    "target": "build"
+  },
+  "runArgs": ["--privileged"],
+  "postStartCommand": "mount -t bpf bpf /sys/fs/bpf 2>/dev/null || true",
+  "customizations": {
+    "vscode": {
+      "extensions": ["golang.go"]
+    }
+  }
+}

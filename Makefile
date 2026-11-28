@@ -19,4 +19,20 @@ docker-test:
 	docker run --rm --privileged $(IMAGE)-build sh -c \
 		'mount -t bpf bpf /sys/fs/bpf 2>/dev/null; go test ./...'
 
-.PHONY: build test docker-build docker-test
+# Same checks CI runs. Needs golangci-lint v2 on PATH.
+lint:
+	go generate ./...
+	test -z "$$(gofmt -l .)" || { gofmt -d .; exit 1; }
+	go vet ./...
+	golangci-lint run
+
+vuln:
+	go generate ./...
+	go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+
+# Coverage of the pure-Go packages (no root needed).
+cover:
+	go test -covermode=atomic -coverprofile=cover.out ./internal/limiter
+	go tool cover -func=cover.out | tail -1
+
+.PHONY: build test docker-build docker-test lint vuln cover
